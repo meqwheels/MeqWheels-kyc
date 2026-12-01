@@ -144,9 +144,9 @@ export default function PrivacyPolicyPage() {
                   </span>
                 </div>
                 <div className="p-3.5 rounded-xl bg-[#2C2C2E]/50 border border-white/[0.04]">
-                  <strong className="text-white block text-xs sm:text-[13px]">D. Consent & Audit Verification Logs</strong>
+                  <strong className="text-white block text-xs sm:text-[13px]">D. Consent &amp; Audit Verification Logs</strong>
                   <span className="text-xs text-[#8E8E93] mt-0.5 block">
-                    Server-side consent timestamps, affirmative opt-in records, audit reference codes (<code>DL-XXXXXX</code>), and verification status (<code>PENDING</code> or <code>VERIFIED</code>).
+                    Server-side consent timestamps, affirmative opt-in records, consent expiry window (<code>consent_valid_till</code>), DigiLocker transient <code>reference_key</code>, Driving Licence number/validity, masked UIDAI reference (last 4 digits only), and verification status (<code>PENDING</code>, <code>CONSENT_GRANTED</code>, or <code>VERIFIED</code>).
                   </span>
                 </div>
               </div>
@@ -186,9 +186,9 @@ export default function PrivacyPolicyPage() {
                 MEQ WHEELS uses the <strong>Government DigiLocker / Meri Pehchaan Requester Framework</strong> to verify credentials digitally:
               </p>
               <div className="p-3.5 rounded-xl bg-[#2C2C2E]/40 border border-white/[0.04] space-y-1.5 text-xs text-[#8E8E93]">
-                <p><strong>Consent Precedence:</strong> Our affirmative consent modal is presented prior to document access. Citizens authenticate directly on Government servers via OTP or security PIN.</p>
-                <p><strong>Zero Password Storage:</strong> MEQ WHEELS never receives or stores your DigiLocker PIN or credentials.</p>
-                <p><strong>UIDAI Compliance:</strong> In strict adherence to UIDAI regulations, <em>MEQ WHEELS does not store raw 12-digit Aadhaar numbers or biometric files</em>. Only masked references and status indicators are retained.</p>
+                <p><strong>Consent Precedence &amp; OAuth 2.0 + PKCE:</strong> Our affirmative consent modal is presented prior to redirection to official DigiLocker / Meri Pehchaan servers (<code>digilocker.meripehchaan.gov.in</code>) using OAuth 2.0 with PKCE (<code>S256</code>). Citizens authenticate directly on Government servers via OTP or security PIN.</p>
+                <p><strong>Zero Password &amp; Token Storage:</strong> MEQ WHEELS never receives or stores your DigiLocker PIN or credentials. OAuth access/refresh tokens are used solely during the verification transaction, response payloads are integrity-checked via HMAC-SHA256, and tokens are immediately revoked upon completion.</p>
+                <p><strong>No Raw Document Caching &amp; UIDAI Compliance:</strong> In strict adherence to UIDAI regulations and DigiLocker Requester Terms of Use, <em>MEQ WHEELS does not store raw 12-digit Aadhaar numbers, biometric files, or raw Aadhaar XML files</em>. Only masked references and statutory DL verification metadata are retained.</p>
               </div>
             </div>
           </section>
@@ -204,7 +204,8 @@ export default function PrivacyPolicyPage() {
               </p>
               <div className="pt-2 border-t border-white/[0.06] text-xs text-[#8E8E93] space-y-1">
                 <p><strong>Active Rental Duration:</strong> Records are retained for the duration of the hire period.</p>
-                <p><strong>Statutory Audit Window:</strong> Retained for <strong>180 days</strong> post-vehicle return for transport regulation compliance, after which data is systematically purged.</p>
+                <p><strong>Statutory Audit Window:</strong> Retained for <strong>180 days</strong> post-verification/vehicle return for transport regulation compliance, after which records are automatically purged.</p>
+                <p><strong>Security, Incident Reporting &amp; Audits:</strong> All personal data is processed under Indian data protection law without unauthorized cross-border transfer. Any actual or suspected personal data breach is reported to NeGD/DigiLocker (<code>{BUSINESS_CONFIG.digiLocker.neGdComplianceEmail}</code>) within 24 hours of discovery, and integration controls undergo annual CERT-In empaneled compliance audits.</p>
               </div>
             </div>
           </section>

@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { ArrowRight, AlertCircle, Shield } from 'lucide-react';
+import { ArrowRight, AlertCircle, Shield, Loader2 } from 'lucide-react';
 import { useRental } from '@/context/RentalContext';
 import { AnimatedButton } from '@/components/ui/animated-button';
 
@@ -10,6 +10,7 @@ export function ContinueButton() {
   const router = useRouter();
   const { session, getAllRiders } = useRental();
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
     router.prefetch('/kyc');
@@ -26,7 +27,7 @@ export function ContinueButton() {
     }
   };
 
-  const validateAndProceed = () => {
+  const validateAndProceed = async () => {
     setErrorMessage(null);
 
     // 1. Check booking ID number
@@ -99,9 +100,11 @@ export function ContinueButton() {
       }
     }
 
-    // Save booking to database
+    // Save booking to database before navigating so DigiLocker OAuth redirect/callback can resume reliably
+    setIsSubmitting(true);
+    let targetPath = '/kyc';
     try {
-      fetch('/api/booking/create', {
+      const res = await fetch('/api/booking/create', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -110,15 +113,21 @@ export function ContinueButton() {
           bookingId: session.customerId,
           vehicles: session.vehicles,
         }),
-      }).catch((err) => console.error('Booking sync:', err));
-    } catch {
-      // Non-blocking
+      });
+      const data = await res.json();
+      if (res.ok && data?.success && data?.bookingId) {
+        targetPath = `/kyc/${encodeURIComponent(data.bookingId)}`;
+      }
+    } catch (err) {
+      console.error('Booking sync:', err);
+    } finally {
+      setIsSubmitting(false);
     }
 
     try {
-      router.push('/kyc');
+      router.push(targetPath);
     } catch {
-      window.location.href = '/kyc';
+      window.location.href = targetPath;
     }
   };
 
@@ -156,12 +165,22 @@ export function ContinueButton() {
 
           <AnimatedButton
             onClick={validateAndProceed}
-            className="w-full sm:w-auto min-w-[230px] px-6 py-3 rounded-2xl bg-[#FF9500] hover:bg-[#FF9F0A] text-black font-bold text-xs sm:text-sm tracking-tight shadow-md border border-white/10 cursor-pointer ios-pressable"
+            disabled={isSubmitting}
+            className="w-full sm:w-auto min-w-[230px] px-6 py-3 rounded-2xl bg-[#FF9500] hover:bg-[#FF9F0A] text-black font-bold text-xs sm:text-sm tracking-tight shadow-md border border-white/10 cursor-pointer ios-pressable disabled:opacity-60"
           >
             <span className="flex items-center justify-center gap-2 text-black">
-              <Shield className="w-4 h-4 text-black" />
-              <span>Start DigiLocker KYC</span>
-              <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1 duration-200" />
+              {isSubmitting ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin text-black" />
+                  <span>Saving Session...</span>
+                </>
+              ) : (
+                <>
+                  <Shield className="w-4 h-4 text-black" />
+                  <span>Start DigiLocker KYC</span>
+                  <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1 duration-200" />
+                </>
+              )}
             </span>
           </AnimatedButton>
         </div>

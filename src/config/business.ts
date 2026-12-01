@@ -1,10 +1,10 @@
 /**
  * Business Identity and Operational Configuration
- * 
+ *
  * IMPORTANT FOR OWNER:
- * Before production launch and DigiLocker Requester approval, replace all
- * placeholder fields marked [CONFIGURE_BEFORE_LAUNCH] with your registered
- * legal entity details, official address, and authorized contact info.
+ * Before production go-live under DigiLocker Terms of Use (June 2025),
+ * verify that registered legal entity details, registrationNumber, gstin,
+ * and named Grievance Officer details match your NeGD/API Setu onboarding record.
  */
 
 export const BUSINESS_CONFIG = {
@@ -14,8 +14,8 @@ export const BUSINESS_CONFIG = {
 
   // Registered Legal Entity Details
   legalEntityName: 'MEQ WHEELS',
-  
-  // Registration & Tax Identifiers
+
+  // Registration & Tax Identifiers [VERIFY_REGISTERED_IDS_BEFORE_AUDIT]
   registrationNumber: 'MSME Registered Enterprise',
   gstin: 'Available on Request',
 
@@ -53,13 +53,17 @@ export const BUSINESS_CONFIG = {
     // Retention rationale: CMVR regulations & commercial agreement validity
     activeRentalRetentionDays: 'Duration of the active vehicle rental agreement',
     auditArchiveRetentionDays: '180 days post vehicle return for regulatory audit & dispute resolution',
-    deletionProcess: 'Automated cryptographic purge or database deletion upon expiration of the audit window',
+    deletionProcess: 'Automated database purge upon expiration of the 180-day statutory audit window',
   },
 
-  // DigiLocker Requester Configuration Reference
+  // DigiLocker Requester Configuration Reference (API Setu / Meri Pehchaan Spec v2.4)
   digiLocker: {
-    partnerPortalUrl: 'https://partners.digilocker.gov.in',
+    partnerPortalUrl: 'https://partners.apisetu.gov.in',
+    legacyPartnerPortalUrl: 'https://partners.digilocker.gov.in',
+    productionBaseUrl: 'https://digilocker.meripehchaan.gov.in',
+    registeredCallbackUrl: 'https://meq-wheels-kyc.vercel.app/api/callback',
     issuerAuthority: 'National e-Governance Division (NeGD) & Ministry of Road Transport and Highways (MoRTH)',
+    neGdComplianceEmail: 'partners@digitallocker.gov.in',
     requestedDocTypes: [
       {
         code: 'DRVLC',
@@ -68,8 +72,8 @@ export const BUSINESS_CONFIG = {
       },
       {
         code: 'ADHAR',
-        name: 'Aadhaar (e-KYC / XML)',
-        purpose: 'Identity verification of the registered rider.',
+        name: 'Aadhaar (Masked / e-KYC Verification)',
+        purpose: 'Identity verification of the registered rider without storing raw 12-digit Aadhaar numbers.',
       },
     ],
   },

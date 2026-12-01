@@ -149,7 +149,7 @@ export default function TermsPage() {
               <div className="p-3.5 rounded-xl bg-[#2C2C2E]/50 border border-white/[0.04]">
                 <strong className="text-white block">Digital Authentication</strong>
                 <span className="text-xs text-[#8E8E93] mt-0.5 block">
-                  Every registered rider must authenticate via Government DigiLocker or present physical credentials for counter inspection.
+                  Every registered rider must authenticate directly via Government DigiLocker / Meri Pehchaan (OAuth 2.0 + PKCE) after granting explicit consent. DigiLocker branding and consent controls are preserved per NeGD Requester Terms of Use.
                 </span>
               </div>
               <div className="p-3.5 rounded-xl bg-[#2C2C2E]/50 border border-white/[0.04]">

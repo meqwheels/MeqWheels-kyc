@@ -5,7 +5,7 @@ import { kycRecords, NewKycRecord } from '@/db/schema';
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const { customerName, phone, bookingId: customBookingId, vehicles } = body;
+    const { bookingId: customBookingId, phone, vehicles } = body;
 
     if (!vehicles || !Array.isArray(vehicles) || vehicles.length === 0) {
       return NextResponse.json(
@@ -24,7 +24,6 @@ export async function POST(req: NextRequest) {
       : bookingId?.replace(/^MEQ-\d{4}-/i, '').trim();
 
     if (!bookingId || !suffix) {
-      // Auto-generate consistent numeric sequence (e.g. MEQ-2026-10001)
       const randomSeq = Math.floor(10000 + Math.random() * 90000);
       bookingId = `MEQ-${currentYear}-${randomSeq}`;
     } else if (!bookingId.startsWith('MEQ-')) {
@@ -71,19 +70,16 @@ export async function POST(req: NextRequest) {
     const db = getDb();
     await db.insert(kycRecords).values(recordsToInsert).onConflictDoNothing();
 
-    // 4. Sync to remote Cloudflare D1 database in background
+    // 4. Sync to remote Cloudflare D1 database using parameterized statements
     try {
       const { executeRemoteD1 } = await import('@/db/remote');
-      const valuesSql = recordsToInsert
-        .map(
-          (r) =>
-            `('${r.bookingId}', '${r.customerId}', '${r.name.replace(/'/g, "''")}', '${r.phoneNo}', '${r.vehicleNo}', '${r.kycStatus}')`
-        )
-        .join(', ');
-      executeRemoteD1(
-        `INSERT OR IGNORE INTO kyc_records (booking_id, customer_id, name, phone_no, vehicle_no, kyc_status) VALUES ${valuesSql};`
-      ).catch((e) => console.error('Background remote D1 insert error:', e));
-    } catch (e) {
+      for (const r of recordsToInsert) {
+        executeRemoteD1(
+          `INSERT OR IGNORE INTO kyc_records (booking_id, customer_id, name, phone_no, vehicle_no, kyc_status) VALUES (?, ?, ?, ?, ?, ?);`,
+          [r.bookingId, r.customerId, r.name, r.phoneNo, r.vehicleNo, r.kycStatus]
+        ).catch((e) => console.error('Background remote D1 insert error:', e));
+      }
+    } catch {
       // Non-blocking
     }
 

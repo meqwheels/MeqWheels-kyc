@@ -52,7 +52,7 @@ export function KycConsentModal({
           riderName,
           agreed: false,
           purpose: 'Identity and Driving Licence verification for two-wheeler rental',
-          consentVersion: 'v1.0-2026',
+          consentVersion: 'v2.0-2026',
         }),
       });
     } catch {
@@ -77,7 +77,7 @@ export function KycConsentModal({
           riderName,
           agreed: true,
           purpose: 'Identity and Driving Licence verification for two-wheeler rental',
-          consentVersion: 'v1.0-2026',
+          consentVersion: 'v2.0-2026',
         }),
       });
 
@@ -199,7 +199,7 @@ export function KycConsentModal({
           <div className="p-3 rounded-xl bg-[#2C2C2E]/30 border border-white/[0.04] text-[11px] text-[#8E8E93] flex items-start gap-2.5">
             <Info className="w-4 h-4 text-[#0A84FF] shrink-0 mt-0.5" />
             <p className="leading-relaxed">
-              Granting consent initiates this request. You will independently authenticate on Government DigiLocker / Meri Pehchaan servers using your credentials or OTP.
+              Granting consent initiates an OAuth 2.0 + PKCE session. You will be redirected to official Government DigiLocker / Meri Pehchaan servers to authenticate with your OTP or PIN and authorize document sharing.
             </p>
           </div>
 
