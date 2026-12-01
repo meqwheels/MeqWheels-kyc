@@ -46,6 +46,12 @@ export function Footer({ bookingId }: FooterProps) {
               About
             </Link>
             <Link
+              href="/consent"
+              className="text-[#8E8E93] hover:text-[#FF9500] transition-colors ios-pressable"
+            >
+              Consent Policy
+            </Link>
+            <Link
               href="/privacy-policy"
               className="text-[#8E8E93] hover:text-[#FF9500] transition-colors ios-pressable"
             >

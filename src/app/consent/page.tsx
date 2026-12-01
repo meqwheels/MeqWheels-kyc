@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { AnimatedRays } from '@/components/ui/animated-rays';
 import { BorderBeam } from '@/components/ui/border-beam';
+import { ConsentRevocationForm } from '@/components/ConsentRevocationForm';
 
 export const metadata: Metadata = {
   title: 'Consent Policy & DigiLocker Architecture — MEQ WHEELS',
@@ -201,6 +202,7 @@ export default function ConsentPage() {
                 <strong>Operational Effect:</strong> If consent is withdrawn prior to or during an active vehicle hire, the rental agreement cannot proceed or will be terminated, as legal vehicle custody requires active driving entitlement verification under Section 3 of the Motor Vehicles Act.
               </p>
             </div>
+            <ConsentRevocationForm />
           </div>
         </section>
 

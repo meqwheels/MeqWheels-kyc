@@ -9,6 +9,7 @@ import { AnimatedTooltip } from '@/components/ui/animated-tooltip';
 export function Header() {
   const [currentDate, setCurrentDate] = useState<string>('');
   const { resetSession, loadDemoData } = useRental();
+  const isDemoMode = process.env.NEXT_PUBLIC_DEMO_MODE === 'true';
 
   useEffect(() => {
     const now = new Date();
@@ -80,15 +81,17 @@ export function Header() {
 
           {/* Quick Demo Fill & Reset buttons */}
           <div className="flex items-center gap-1.5 ml-auto sm:ml-1">
-            <button
-              type="button"
-              onClick={loadDemoData}
-              title="Load Demo Rental Scenario"
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-[#8E8E93] hover:text-[#FF9500] hover:bg-white/[0.04] rounded-xl transition-colors border border-transparent hover:border-white/[0.08] ios-pressable cursor-pointer"
-            >
-              <Zap className="w-3.5 h-3.5 text-[#FF9500]" />
-              <span className="hidden md:inline">Sample Demo</span>
-            </button>
+            {isDemoMode && (
+              <button
+                type="button"
+                onClick={loadDemoData}
+                title="Load Demo Rental Scenario"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-[#8E8E93] hover:text-[#FF9500] hover:bg-white/[0.04] rounded-xl transition-colors border border-transparent hover:border-white/[0.08] ios-pressable cursor-pointer"
+              >
+                <Zap className="w-3.5 h-3.5 text-[#FF9500]" />
+                <span className="hidden md:inline">Sample Demo</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={resetSession}

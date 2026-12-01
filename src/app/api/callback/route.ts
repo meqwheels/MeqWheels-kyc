@@ -4,6 +4,7 @@ import { digilockerOauthSessions, kycRecords } from '@/db/schema';
 import { eq } from 'drizzle-orm';
 import {
   decodeJwtPayload,
+  doNamesMatch,
   extractDrivingLicenceSummary,
   fetchEaadhaarXml,
   fetchIssuedDocumentPayload,
@@ -11,7 +12,9 @@ import {
   fetchUserDetails,
   getDigiLockerConfig,
   isDigiLockerConfigured,
+  isDrivingLicenceExpired,
   revokeToken,
+  validateIdTokenClaims,
   verifyTransactionPayload,
 } from '@/lib/digilocker';
 import { OAUTH_TX_COOKIE } from '@/app/api/digilocker/authorize/route';
@@ -155,8 +158,17 @@ export async function GET(req: NextRequest) {
     accessTokenToRevoke = tokenRes.access_token;
     refreshTokenToRevoke = tokenRes.refresh_token || null;
 
-    // 5. Read OIDC claims (if present) and fetch /public/oauth2/1/user
+    // 5. Read & validate OIDC claims (if present) and fetch /public/oauth2/1/user
     const idClaims = decodeJwtPayload(tokenRes.id_token);
+    if (!validateIdTokenClaims(idClaims, effectiveConfig.clientId)) {
+      return redirectWithError(
+        origin,
+        fallbackReturnPath,
+        'invalid_id_token',
+        'DigiLocker identity token failed audience or expiration validation.'
+      );
+    }
+
     let userDetails = {
       digilockerid: tokenRes.digilockerid || idClaims?.sub,
       name: tokenRes.name || idClaims?.given_name || idClaims?.name,
@@ -176,8 +188,44 @@ export async function GET(req: NextRequest) {
       console.warn('User detail endpoint warning (using token/id_token claims):', userErr);
     }
 
+    // 5b. Verify rider name on booking matches DigiLocker account holder (Terms §4 anti-impersonation)
+    try {
+      let existingRows = await db
+        .select({ name: kycRecords.name })
+        .from(kycRecords)
+        .where(eq(kycRecords.customerId, tx.customerId))
+        .limit(1);
+
+      if (!existingRows || existingRows.length === 0) {
+        const { queryRemoteD1 } = await import('@/db/remote');
+        const remote = await queryRemoteD1(
+          `SELECT name FROM kyc_records WHERE customer_id = ? LIMIT 1;`,
+          [tx.customerId]
+        );
+        if (remote && remote.length > 0) existingRows = remote;
+      }
+
+      const bookedName = existingRows?.[0]?.name;
+      if (bookedName && userDetails.name && !doNamesMatch(bookedName, userDetails.name)) {
+        return redirectWithError(
+          origin,
+          fallbackReturnPath,
+          'name_mismatch',
+          `DigiLocker account holder name (${userDetails.name}) does not match registered rider (${bookedName}).`
+        );
+      }
+    } catch (nameCheckErr) {
+      console.warn('Booking name check warning:', nameCheckErr);
+    }
+
     // 6. List issued documents and verify MoRTH Driving Licence (DRVLC) + HMAC integrity
-    const issuedDocs = await fetchIssuedDocuments(effectiveConfig, tokenRes.access_token);
+    const grantedScopes = (tokenRes.scope || '').split(/\s+/).filter(Boolean);
+    const issuedDocs = await fetchIssuedDocuments(effectiveConfig, tokenRes.access_token).catch(
+      (err) => {
+        console.warn('Issued documents fetch warning:', err);
+        return [];
+      }
+    );
     const dlDoc = issuedDocs.find(
       (doc) =>
         doc.doctype?.toUpperCase() === 'DRVLC' ||
@@ -210,6 +258,36 @@ export async function GET(req: NextRequest) {
         const summary = extractDrivingLicenceSummary(dlDoc.uri);
         dlNo = summary.dlNumber || dlNo;
       }
+    }
+
+    // Enforce Section 3 MVA Driving Licence mandate unless DIGILOCKER_ALLOW_IDENTITY_ONLY=true
+    if (!effectiveConfig.allowIdentityOnly && !dlDoc && !dlNo) {
+      const hasIssuedScope = grantedScopes.some(
+        (s) => s === 'files.issueddocs' || s.includes('DRVLC')
+      );
+      if (!hasIssuedScope && grantedScopes.length > 0) {
+        return redirectWithError(
+          origin,
+          fallbackReturnPath,
+          'dl_scope_declined',
+          'Driving Licence access was not granted on the DigiLocker consent screen. Please approve Driving Licence sharing and retry.'
+        );
+      }
+      return redirectWithError(
+        origin,
+        fallbackReturnPath,
+        'dl_not_found',
+        'No MoRTH Driving Licence (DRVLC) was found in your DigiLocker Issued Documents. Please fetch your Driving Licence inside DigiLocker and retry.'
+      );
+    }
+
+    if (isDrivingLicenceExpired(dlValidity)) {
+      return redirectWithError(
+        origin,
+        fallbackReturnPath,
+        'dl_expired',
+        `Driving Licence expired (${dlValidity}). An active, non-expired Driving Licence is mandatory under Section 3 of the Motor Vehicles Act.`
+      );
     }
 
     // 7. Masked Aadhaar verification only (never raw 12-digit Aadhaar or raw XML)

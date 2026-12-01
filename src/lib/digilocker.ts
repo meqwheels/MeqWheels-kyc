@@ -16,7 +16,11 @@ export interface DigiLockerConfig {
   scope?: string;
   tokenVersion: '1' | '2';
   fetchEaadhaarXml: boolean;
+  allowIdentityOnly: boolean;
 }
+
+export const MANDATORY_PULL_CONSENT_TEXT = (issuerName: string, certificateName: string) =>
+  `I provide my consent to share my Aadhaar Number, Date of Birth and Name from my Aadhaar eKYC information with the ${issuerName} for the purpose of fetching my ${certificateName} into DigiLocker.`;
 
 export interface DigiLockerIssuedDoc {
   name?: string;
@@ -84,6 +88,7 @@ export function getDigiLockerConfig(requestOrigin?: string): DigiLockerConfig {
   const scope = (process.env.DIGILOCKER_SCOPE || '').trim() || undefined;
   const tokenVersion = process.env.DIGILOCKER_TOKEN_VERSION === '2' ? '2' : '1';
   const fetchEaadhaarXml = process.env.DIGILOCKER_FETCH_EAADHAAR_XML === 'true';
+  const allowIdentityOnly = process.env.DIGILOCKER_ALLOW_IDENTITY_ONLY === 'true';
 
   return {
     clientId,
@@ -96,6 +101,7 @@ export function getDigiLockerConfig(requestOrigin?: string): DigiLockerConfig {
     scope,
     tokenVersion,
     fetchEaadhaarXml,
+    allowIdentityOnly,
   };
 }
 
@@ -399,6 +405,155 @@ export function extractDrivingLicenceSummary(
   }
 
   return { dlNumber, dlValidity };
+}
+
+/**
+ * Checks if a parsed Driving Licence validity date is in the past.
+ * Supports YYYY-MM-DD, DD-MM-YYYY, DD/MM/YYYY, and DDMMYYYY formats.
+ */
+export function isDrivingLicenceExpired(dlValidity?: string | null): boolean {
+  if (!dlValidity) return false;
+  const raw = dlValidity.trim();
+  let parsed: Date | null = null;
+
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+    parsed = new Date(`${raw}T23:59:59Z`);
+  } else if (/^\d{2}[-/]\d{2}[-/]\d{4}$/.test(raw)) {
+    const [dd, mm, yyyy] = raw.split(/[-/]/);
+    parsed = new Date(`${yyyy}-${mm}-${dd}T23:59:59Z`);
+  } else if (/^\d{8}$/.test(raw)) {
+    const dd = raw.slice(0, 2);
+    const mm = raw.slice(2, 4);
+    const yyyy = raw.slice(4, 8);
+    parsed = new Date(`${yyyy}-${mm}-${dd}T23:59:59Z`);
+  } else {
+    const attempt = new Date(raw);
+    if (!Number.isNaN(attempt.getTime())) parsed = attempt;
+  }
+
+  if (!parsed || Number.isNaN(parsed.getTime())) return false;
+  return parsed.getTime() < Date.now();
+}
+
+/**
+ * Checks whether the rider name registered on the booking matches the DigiLocker account holder name
+ * (token overlap check allowing middle names / initials, preventing obvious impersonation).
+ */
+export function doNamesMatch(
+  registeredName?: string | null,
+  digilockerName?: string | null
+): boolean {
+  if (!registeredName || !digilockerName) return true;
+  const normalize = (s: string) =>
+    s
+      .toLowerCase()
+      .replace(/[^a-z\s]/g, ' ')
+      .split(/\s+/)
+      .filter((t) => t.length >= 2);
+
+  const regTokens = normalize(registeredName);
+  const dlTokens = new Set(normalize(digilockerName));
+  if (regTokens.length === 0 || dlTokens.size === 0) return true;
+
+  return regTokens.some((t) => dlTokens.has(t));
+}
+
+/**
+ * Validates OIDC id_token audience and expiration claims when present.
+ */
+export function validateIdTokenClaims(
+  claims: Record<string, any> | null,
+  clientId: string
+): boolean {
+  if (!claims) return true;
+  if (claims.aud && String(claims.aud) !== clientId) return false;
+  if (typeof claims.exp === 'number' && claims.exp * 1000 < Date.now()) return false;
+  return true;
+}
+
+/**
+ * Computes SHA-256 hex digest for DigiLocker Meta APIs (`client_secret` + ordered parameters + `ts`).
+ */
+export function computeMetaHmac(parts: string[]): string {
+  return crypto.createHash('sha256').update(parts.join(''), 'utf8').digest('hex');
+}
+
+/**
+ * Fetches registered DigiLocker issuers (/public/oauth2/1/pull/issuers).
+ */
+export async function fetchDigiLockerIssuers(config: DigiLockerConfig) {
+  const ts = String(getUnixTimestampSeconds());
+  const hmac = computeMetaHmac([config.clientSecret, config.clientId, ts]);
+  const res = await fetch(`${config.baseUrl}/public/oauth2/1/pull/issuers`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ clientid: config.clientId, ts, hmac }).toString(),
+  });
+  if (!res.ok) throw new Error(`Failed to fetch issuers (${res.status})`);
+  return res.json();
+}
+
+/**
+ * Fetches search parameters for an issuer document (/public/oauth2/1/pull/parameters).
+ */
+export async function fetchDocumentSearchParameters(
+  config: DigiLockerConfig,
+  orgId: string,
+  docType: string
+) {
+  const ts = String(getUnixTimestampSeconds());
+  const hmac = computeMetaHmac([config.clientSecret, config.clientId, orgId, docType, ts]);
+  const res = await fetch(`${config.baseUrl}/public/oauth2/1/pull/parameters`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      clientid: config.clientId,
+      orgid: orgId,
+      doctype: docType,
+      ts,
+      hmac,
+    }).toString(),
+  });
+  if (!res.ok) throw new Error(`Failed to fetch document parameters (${res.status})`);
+  return res.json();
+}
+
+/**
+ * Pulls a document into the citizen's DigiLocker Issued Documents (/public/oauth2/1/pull/pulldocument).
+ * Only proceeds when explicit consent === 'Y'.
+ */
+export async function pullDocumentFromIssuer(
+  config: DigiLockerConfig,
+  accessToken: string,
+  params: {
+    orgId: string;
+    docType: string;
+    consent: 'Y' | 'N';
+    searchParams: Record<string, string>;
+  }
+) {
+  if (params.consent !== 'Y') {
+    throw new Error('Explicit user consent ("Y") is mandatory to pull a document into DigiLocker.');
+  }
+  const body = new URLSearchParams({
+    orgid: params.orgId,
+    doctype: params.docType,
+    consent: params.consent,
+    ...params.searchParams,
+  });
+  const res = await fetch(`${config.baseUrl}/public/oauth2/1/pull/pulldocument`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/x-www-form-urlencoded',
+    },
+    body: body.toString(),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data?.error_description || `Pull document failed (${res.status})`);
+  }
+  return data as { uri?: string };
 }
 
 /**

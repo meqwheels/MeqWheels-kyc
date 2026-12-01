@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import {
   ShieldCheck,
@@ -38,6 +38,14 @@ export function KycConsentModal({
   const [agreedTerms, setAgreedTerms] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // DPDP Act Section 6(1): Never carry over checked state between riders or modal re-opens
+  useEffect(() => {
+    setAgreedPurpose(false);
+    setAgreedTerms(false);
+    setIsSubmitting(false);
+    setError(null);
+  }, [isOpen, customerId]);
 
   if (!isOpen) return null;
 
