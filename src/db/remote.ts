@@ -1,11 +1,22 @@
 const DB_NAME = 'meq-wheels-kyc';
 const DEFAULT_DB_ID = '699c3cc6-9c31-495a-bd86-069f035835c5';
 
+function inlineSqlParams(sql: string, params: unknown[]): string {
+  if (!params || params.length === 0) return sql;
+  let i = 0;
+  return sql.replace(/\?/g, () => {
+    const val = params[i++];
+    if (val === null || val === undefined) return 'NULL';
+    if (typeof val === 'number' || typeof val === 'boolean') return String(Number(val));
+    return `'${String(val).replace(/'/g, "''")}'`;
+  });
+}
+
 /**
  * Queries remote Cloudflare D1 either via HTTP API (on Vercel/production)
  * or via wrangler CLI in local development.
  */
-export async function queryRemoteD1(sql: string): Promise<any[] | null> {
+export async function queryRemoteD1(sql: string, params: unknown[] = []): Promise<any[] | null> {
   const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
   const apiToken = process.env.CLOUDFLARE_API_TOKEN || process.env.CLOUDFLARE_D1_TOKEN;
   const databaseId = process.env.CLOUDFLARE_DATABASE_ID || DEFAULT_DB_ID;
@@ -21,7 +32,7 @@ export async function queryRemoteD1(sql: string): Promise<any[] | null> {
             Authorization: `Bearer ${apiToken}`,
             'Content-Type': 'application/json',
           },
-          body: JSON.stringify({ sql, params: [] }),
+          body: JSON.stringify({ sql, params }),
         }
       );
       const data = await res.json();
@@ -44,9 +55,9 @@ export async function queryRemoteD1(sql: string): Promise<any[] | null> {
       const { exec } = await import('child_process');
       const { promisify } = await import('util');
       const execAsync = promisify(exec);
-      const sanitized = sql.replace(/"/g, '\\"');
+      const rendered = inlineSqlParams(sql, params).replace(/"/g, '\\"');
       const { stdout } = await execAsync(
-        `npx wrangler d1 execute ${DB_NAME} --remote --json --command="${sanitized}"`,
+        `npx wrangler d1 execute ${DB_NAME} --remote --json --command="${rendered}"`,
         { maxBuffer: 1024 * 1024 * 10 }
       );
       const parsed = JSON.parse(stdout);
@@ -61,9 +72,9 @@ export async function queryRemoteD1(sql: string): Promise<any[] | null> {
 }
 
 /**
- * Executes an INSERT / UPDATE statement on the remote Cloudflare D1 database.
+ * Executes an INSERT / UPDATE / DELETE statement on the remote Cloudflare D1 database.
  */
-export async function executeRemoteD1(sql: string): Promise<boolean> {
+export async function executeRemoteD1(sql: string, params: unknown[] = []): Promise<boolean> {
   const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
   const apiToken = process.env.CLOUDFLARE_API_TOKEN || process.env.CLOUDFLARE_D1_TOKEN;
   const databaseId = process.env.CLOUDFLARE_DATABASE_ID || DEFAULT_DB_ID;
@@ -79,7 +90,7 @@ export async function executeRemoteD1(sql: string): Promise<boolean> {
             Authorization: `Bearer ${apiToken}`,
             'Content-Type': 'application/json',
           },
-          body: JSON.stringify({ sql, params: [] }),
+          body: JSON.stringify({ sql, params }),
         }
       );
       const data = await res.json();
@@ -102,9 +113,9 @@ export async function executeRemoteD1(sql: string): Promise<boolean> {
       const { exec } = await import('child_process');
       const { promisify } = await import('util');
       const execAsync = promisify(exec);
-      const sanitized = sql.replace(/"/g, '\\"');
+      const rendered = inlineSqlParams(sql, params).replace(/"/g, '\\"');
       await execAsync(
-        `npx wrangler d1 execute ${DB_NAME} --remote --json --command="${sanitized}"`,
+        `npx wrangler d1 execute ${DB_NAME} --remote --json --command="${rendered}"`,
         { maxBuffer: 1024 * 1024 * 10 }
       );
       return true;

@@ -31,6 +31,8 @@ export function KycProgressBar({
   const bookingId = bookingIdProp ?? session.customerId;
   const isComplete = total > 0 && verified === total;
 
+  const isDemoMode = process.env.NEXT_PUBLIC_DEMO_MODE === 'true';
+
   return (
     <div className="bg-[#1C1C1E] border border-white/[0.08] rounded-2xl p-5 sm:p-6 relative overflow-hidden transition-all duration-300">
       <BorderBeam
@@ -63,9 +65,9 @@ export function KycProgressBar({
           </div>
         </div>
 
-        {/* Quick action controls for counter staff */}
+        {/* Quick action controls for counter staff (demo mode only) */}
         <div className="flex items-center gap-3">
-          {!isComplete && onSimulateAll && (
+          {!isComplete && isDemoMode && onSimulateAll && (
             <button
               type="button"
               onClick={onSimulateAll}

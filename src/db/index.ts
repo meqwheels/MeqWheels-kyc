@@ -78,6 +78,69 @@ function createD1HttpClient(accountId: string, apiToken: string, databaseId: str
   };
 }
 
+function ensureLocalSqliteSchema(sqlite: any) {
+  sqlite.exec(`
+    CREATE TABLE IF NOT EXISTS kyc_records (
+      booking_id         TEXT NOT NULL,
+      customer_id        TEXT PRIMARY KEY,
+      name               TEXT NOT NULL,
+      phone_no           TEXT NOT NULL,
+      vehicle_no         TEXT NOT NULL,
+      aadhaar_no         TEXT,
+      aadhaar_file       TEXT,
+      dl_no              TEXT,
+      dl_file            TEXT,
+      dl_validity        TEXT,
+      digilocker_ref_key TEXT,
+      consent_valid_till TEXT,
+      verified_at        TEXT,
+      purge_at           TEXT,
+      kyc_status         TEXT DEFAULT 'PENDING',
+      created_at         DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS kyc_consent_logs (
+      id                 TEXT PRIMARY KEY,
+      booking_id         TEXT NOT NULL,
+      customer_id        TEXT NOT NULL,
+      rider_name         TEXT,
+      agreed             TEXT NOT NULL,
+      purpose            TEXT NOT NULL,
+      consent_version    TEXT NOT NULL,
+      consent_valid_till TEXT,
+      user_agent         TEXT,
+      created_at         DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS digilocker_oauth_sessions (
+      state              TEXT PRIMARY KEY,
+      code_verifier      TEXT NOT NULL,
+      booking_id         TEXT NOT NULL,
+      customer_id        TEXT NOT NULL,
+      return_path        TEXT NOT NULL,
+      redirect_uri       TEXT NOT NULL,
+      expires_at         TEXT NOT NULL,
+      created_at         DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+  `);
+
+  // Safely upgrade an existing local SQLite table with any missing compliance columns
+  const cols = sqlite.prepare(`PRAGMA table_info(kyc_records);`).all() as Array<{ name: string }>;
+  const existing = new Set(cols.map((c) => c.name));
+  const additions: Array<[string, string]> = [
+    ['dl_validity', 'TEXT'],
+    ['digilocker_ref_key', 'TEXT'],
+    ['consent_valid_till', 'TEXT'],
+    ['verified_at', 'TEXT'],
+    ['purge_at', 'TEXT'],
+  ];
+  for (const [col, type] of additions) {
+    if (!existing.has(col)) {
+      sqlite.exec(`ALTER TABLE kyc_records ADD COLUMN ${col} ${type};`);
+    }
+  }
+}
+
 /**
  * Returns a Drizzle ORM database instance.
  * Priority:
@@ -119,23 +182,7 @@ export function getDb(): any {
     const dbDir = isServerless ? os.tmpdir() : process.cwd();
     const dbPath = path.resolve(dbDir, 'd1-local.sqlite');
     const sqlite = new Database(dbPath);
-
-    // Auto-create tables matching exact D1 schema if they don't exist
-    sqlite.exec(`
-      CREATE TABLE IF NOT EXISTS kyc_records (
-        booking_id      TEXT NOT NULL,
-        customer_id     TEXT PRIMARY KEY,
-        name            TEXT NOT NULL,
-        phone_no        TEXT NOT NULL,
-        vehicle_no      TEXT NOT NULL,
-        aadhaar_no      TEXT,
-        aadhaar_file    TEXT,
-        dl_no           TEXT,
-        dl_file         TEXT,
-        kyc_status      TEXT DEFAULT 'PENDING',
-        created_at      DATETIME DEFAULT CURRENT_TIMESTAMP
-      );
-    `);
+    ensureLocalSqliteSchema(sqlite);
 
     const { drizzle } = require('drizzle-orm/better-sqlite3');
     localDbInstance = drizzle(sqlite, { schema });

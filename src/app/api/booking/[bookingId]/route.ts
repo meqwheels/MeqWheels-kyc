@@ -18,24 +18,36 @@ export async function GET(
     }
 
     const db = getDb();
-    let records = await db
-      .select()
-      .from(kycRecords)
-      .where(eq(kycRecords.bookingId, bookingId));
+    let records: any[] = [];
+    try {
+      records = await db
+        .select()
+        .from(kycRecords)
+        .where(eq(kycRecords.bookingId, bookingId));
+    } catch (localSelectErr) {
+      console.warn('Local/D1 ORM select fallback:', localSelectErr);
+    }
 
-    // If not found locally, query remote Cloudflare D1
+    // If not found locally, query remote Cloudflare D1 safely with bound parameters
     if (!records || records.length === 0) {
       try {
         const { queryRemoteD1 } = await import('@/db/remote');
-        const remoteResults = await queryRemoteD1(
-          `SELECT booking_id as bookingId, customer_id as customerId, name, phone_no as phoneNo, vehicle_no as vehicleNo, kyc_status as kycStatus FROM kyc_records WHERE booking_id = '${bookingId}'`
+        let remoteResults = await queryRemoteD1(
+          `SELECT booking_id as bookingId, customer_id as customerId, name, phone_no as phoneNo, vehicle_no as vehicleNo, aadhaar_no as aadhaarNo, dl_no as dlNo, dl_validity as dlValidity, digilocker_ref_key as digilockerRefKey, verified_at as verifiedAt, kyc_status as kycStatus FROM kyc_records WHERE booking_id = ?;`,
+          [bookingId]
         );
+        if (!remoteResults) {
+          // Backward-compatible column list if migration 0001 has not been applied to remote D1 yet
+          remoteResults = await queryRemoteD1(
+            `SELECT booking_id as bookingId, customer_id as customerId, name, phone_no as phoneNo, vehicle_no as vehicleNo, aadhaar_no as aadhaarNo, dl_no as dlNo, kyc_status as kycStatus FROM kyc_records WHERE booking_id = ?;`,
+            [bookingId]
+          );
+        }
         if (remoteResults && remoteResults.length > 0) {
           records = remoteResults;
-          // Sync into local cache
           try {
             await db.insert(kycRecords).values(remoteResults).onConflictDoNothing();
-          } catch (e) {
+          } catch {
             // Ignore cache error
           }
         }

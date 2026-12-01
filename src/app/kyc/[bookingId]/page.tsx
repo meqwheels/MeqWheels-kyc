@@ -33,9 +33,14 @@ interface D1KycRecord {
   aadhaarFile?: string | null;
   dlNo?: string | null;
   dlFile?: string | null;
+  dlValidity?: string | null;
+  digilockerRefKey?: string | null;
+  verifiedAt?: string | null;
   kycStatus: string;
   createdAt?: string;
 }
+
+const isDemoMode = process.env.NEXT_PUBLIC_DEMO_MODE === 'true';
 
 export default function BookingKycPage() {
   const params = useParams();
@@ -48,6 +53,10 @@ export default function BookingKycPage() {
   const [phoneNumber, setPhoneNumber] = useState<string>('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [callbackBanner, setCallbackBanner] = useState<{
+    type: 'success' | 'error';
+    message: string;
+  } | null>(null);
 
   const [verifyingIds, setVerifyingIds] = useState<Set<string>>(new Set());
   const [isSimulatingAll, setIsSimulatingAll] = useState(false);
@@ -56,10 +65,12 @@ export default function BookingKycPage() {
     isOpen: boolean;
     riderName: string;
     customerId: string;
+    mobile: string;
   }>({
     isOpen: false,
     riderName: '',
     customerId: '',
+    mobile: '',
   });
 
   // Fetch booking records from Cloudflare D1
@@ -90,6 +101,30 @@ export default function BookingKycPage() {
     loadBooking();
   }, [loadBooking]);
 
+  // Capture DigiLocker OAuth callback status/errors from URL query params
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const sp = new URLSearchParams(window.location.search);
+    const dlStatus = sp.get('dl_status');
+    const dlError = sp.get('dl_error');
+    const dlErrorDesc = sp.get('dl_error_desc');
+    const verifiedCustomerId = sp.get('customerId');
+
+    if (dlStatus === 'verified') {
+      setCallbackBanner({
+        type: 'success',
+        message: `DigiLocker KYC verified successfully${verifiedCustomerId ? ` for ${verifiedCustomerId}` : ''}.`,
+      });
+      window.history.replaceState({}, '', window.location.pathname);
+    } else if (dlError) {
+      setCallbackBanner({
+        type: 'error',
+        message: dlErrorDesc || `DigiLocker verification error (${dlError}).`,
+      });
+      window.history.replaceState({}, '', window.location.pathname);
+    }
+  }, []);
+
   const total = records.length;
   const verified = records.filter((r) => r.kycStatus === 'VERIFIED').length;
   const pending = total - verified;
@@ -115,34 +150,17 @@ export default function BookingKycPage() {
     }
   }, [allVerified, confettiTriggered]);
 
-  const handleVerify = async (customerId: string) => {
+  const startDigiLockerOAuth = (customerId: string, mobile?: string) => {
     setVerifyingIds((prev) => new Set(prev).add(customerId));
-    try {
-      const res = await fetch('/api/booking/verify', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ customerId, kycStatus: 'VERIFIED' }),
-      });
-      const data = await res.json();
-
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || 'Verification update failed.');
-      }
-
-      setRecords((prev) =>
-        prev.map((r) =>
-          r.customerId === customerId ? { ...r, kycStatus: 'VERIFIED' } : r
-        )
-      );
-    } catch (err) {
-      console.error('Error verifying customer:', err);
-    } finally {
-      setVerifyingIds((prev) => {
-        const next = new Set(prev);
-        next.delete(customerId);
-        return next;
-      });
+    const returnPath = `/kyc/${encodeURIComponent(bookingId)}`;
+    const authUrl = new URL('/api/digilocker/authorize', window.location.origin);
+    authUrl.searchParams.set('bookingId', bookingId);
+    authUrl.searchParams.set('customerId', customerId);
+    authUrl.searchParams.set('returnPath', returnPath);
+    if (mobile && /^\d{10}$/.test(mobile.trim())) {
+      authUrl.searchParams.set('mobile', mobile.trim());
     }
+    window.location.href = authUrl.toString();
   };
 
   const handleInitiateVerify = (customerId: string) => {
@@ -151,6 +169,7 @@ export default function BookingKycPage() {
       isOpen: true,
       riderName: rider?.name || 'Rider',
       customerId,
+      mobile: rider?.phoneNo || '',
     });
   };
 
@@ -208,8 +227,15 @@ export default function BookingKycPage() {
       name: rec.name,
       phone: rec.phoneNo,
       kycStatus: rec.kycStatus === 'VERIFIED' ? 'verified' : (verifyingIds.has(rec.customerId) ? 'verifying' : 'pending'),
-      verifiedAt: rec.kycStatus === 'VERIFIED' ? 'Via DigiLocker' : undefined,
-      referenceId: rec.kycStatus === 'VERIFIED' ? `DL-${rec.customerId.slice(-6)}` : undefined,
+      verifiedAt: rec.verifiedAt
+        ? new Date(rec.verifiedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+        : (rec.kycStatus === 'VERIFIED' ? 'Via DigiLocker' : undefined),
+      referenceId:
+        rec.digilockerRefKey ||
+        (rec.kycStatus === 'VERIFIED' ? `DL-${rec.customerId.slice(-6)}` : undefined),
+      dlNo: rec.dlNo || null,
+      dlValidity: rec.dlValidity || null,
+      maskedAadhaar: rec.aadhaarNo || null,
     },
     globalRiderNumber: index + 1,
     customerName: rec.name,
@@ -310,10 +336,36 @@ export default function BookingKycPage() {
         {/* Normal Content State */}
         {!loading && !error && (
           <>
+            {callbackBanner && (
+              <div
+                className={`p-4 rounded-2xl border text-xs flex items-center justify-between gap-3 ${
+                  callbackBanner.type === 'success'
+                    ? 'bg-[#34C759]/10 border-[#34C759]/30 text-[#34C759]'
+                    : 'bg-[#FF3B30]/10 border-[#FF3B30]/30 text-[#FF3B30]'
+                }`}
+              >
+                <div className="flex items-center gap-2.5">
+                  {callbackBanner.type === 'success' ? (
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  ) : (
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                  )}
+                  <span>{callbackBanner.message}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCallbackBanner(null)}
+                  className="text-[11px] underline opacity-80 hover:opacity-100 cursor-pointer"
+                >
+                  Dismiss
+                </button>
+              </div>
+            )}
+
             {/* Progress Section */}
             <section aria-label="DigiLocker Verification Progress">
               <KycProgressBar
-                onSimulateAll={handleSimulateAll}
+                onSimulateAll={isDemoMode ? handleSimulateAll : undefined}
                 isSimulating={isSimulatingAll}
                 stats={{ total, verified, pending, percent }}
                 customerName={customerName}
@@ -406,7 +458,7 @@ export default function BookingKycPage() {
                       item={item}
                       cardIndex={index}
                       onVerify={handleInitiateVerify}
-                      onReset={handleReset}
+                      onReset={isDemoMode ? handleReset : undefined}
                       isVerifying={verifyingIds.has(item.customerId)}
                     />
                   ))}
@@ -422,7 +474,7 @@ export default function BookingKycPage() {
               customerId={consentModalState.customerId}
               bookingId={bookingId}
               onConsentGranted={async () => {
-                await handleVerify(consentModalState.customerId);
+                startDigiLockerOAuth(consentModalState.customerId, consentModalState.mobile);
               }}
             />
           </>

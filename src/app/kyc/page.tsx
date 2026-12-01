@@ -20,8 +20,10 @@ import { AnimatedRays } from '@/components/ui/animated-rays';
 import { BorderBeam } from '@/components/ui/border-beam';
 import { AnimatedButton } from '@/components/ui/animated-button';
 
+const isDemoMode = process.env.NEXT_PUBLIC_DEMO_MODE === 'true';
+
 export default function RiderKycPage() {
-  const { session, getAllRiders, getVerificationStats, verifyRider, verifyAllRiders } = useRental();
+  const { session, getAllRiders, getVerificationStats, verifyAllRiders } = useRental();
   const [isSimulatingAll, setIsSimulatingAll] = useState(false);
   const [confettiTriggered, setConfettiTriggered] = useState(false);
   const [consentModalState, setConsentModalState] = useState<{
@@ -30,12 +32,16 @@ export default function RiderKycPage() {
     customerId: string;
     vehicleId: string;
     riderId: string;
+    mobile: string;
+    riderIndex: number;
   }>({
     isOpen: false,
     riderName: '',
     customerId: '',
     vehicleId: '',
     riderId: '',
+    mobile: '',
+    riderIndex: 1,
   });
 
   const ridersList = getAllRiders();
@@ -128,7 +134,7 @@ export default function RiderKycPage() {
         {/* Progress Indicator Section */}
         <section aria-label="DigiLocker Verification Progress">
           <KycProgressBar
-            onSimulateAll={handleSimulateAll}
+            onSimulateAll={isDemoMode ? handleSimulateAll : undefined}
             isSimulating={isSimulatingAll}
           />
         </section>
@@ -221,12 +227,16 @@ export default function RiderKycPage() {
                   item={item}
                   cardIndex={index}
                   onVerify={() => {
+                    const riderIdx = item.globalRiderNumber ?? index + 1;
+                    const persistentCustomerId = `${session.customerId}-${riderIdx}`;
                     setConsentModalState({
                       isOpen: true,
                       riderName: item.rider.name,
-                      customerId: item.customerId,
+                      customerId: persistentCustomerId,
                       vehicleId: item.vehicleId,
                       riderId: item.rider.id,
+                      mobile: item.rider.phone || '',
+                      riderIndex: riderIdx,
                     });
                   }}
                 />
@@ -243,7 +253,39 @@ export default function RiderKycPage() {
           customerId={consentModalState.customerId}
           bookingId={session.customerId}
           onConsentGranted={async () => {
-            await verifyRider(consentModalState.vehicleId, consentModalState.riderId);
+            let resolvedBookingId = session.customerId;
+            let resolvedCustomerId = consentModalState.customerId;
+            try {
+              const res = await fetch('/api/booking/create', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  customerName: session.customerName,
+                  phone: session.phoneNumber,
+                  bookingId: session.customerId,
+                  vehicles: session.vehicles,
+                }),
+              });
+              const data = await res.json();
+              if (res.ok && data?.success && data?.bookingId) {
+                resolvedBookingId = data.bookingId;
+                resolvedCustomerId =
+                  data.customerIds?.[consentModalState.riderIndex - 1] ||
+                  `${resolvedBookingId}-${consentModalState.riderIndex}`;
+              }
+            } catch {
+              // Fall back to current session booking ID
+            }
+
+            const returnPath = `/kyc/${encodeURIComponent(resolvedBookingId)}`;
+            const authUrl = new URL('/api/digilocker/authorize', window.location.origin);
+            authUrl.searchParams.set('bookingId', resolvedBookingId);
+            authUrl.searchParams.set('customerId', resolvedCustomerId);
+            authUrl.searchParams.set('returnPath', returnPath);
+            if (consentModalState.mobile && /^\d{10}$/.test(consentModalState.mobile.trim())) {
+              authUrl.searchParams.set('mobile', consentModalState.mobile.trim());
+            }
+            window.location.href = authUrl.toString();
           }}
         />
       </main>

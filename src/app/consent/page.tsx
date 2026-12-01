@@ -139,10 +139,10 @@ export default function ConsentPage() {
 
             <div className="p-4 sm:p-5 space-y-1">
               <span className="text-white font-semibold block text-sm sm:text-[15px]">
-                Audit Trail &amp; Verification Logging
+                Audit Trail, HMAC Integrity &amp; Token Revocation
               </span>
               <p className="text-[#8E8E93] leading-relaxed">
-                Each affirmative consent transaction records an immutable server timestamp, customer ID, booking ID, consent version, and verification audit code for compliance inspection.
+                Each affirmative consent transaction records an immutable server timestamp, customer ID, booking ID, consent version, and DigiLocker <code>reference_key</code>. Retrieved XML/file responses are validated via HMAC-SHA256, raw XML/documents are discarded after extraction, and OAuth tokens are immediately revoked via <code>/public/oauth2/1/revoke</code>.
               </p>
             </div>
           </div>

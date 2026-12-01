@@ -103,7 +103,7 @@ export function RiderKycCard({
           <span className="text-[11px] font-mono px-2 py-0.5 rounded-lg bg-white/[0.04] text-[#8E8E93] border border-white/[0.06]">
             Booking: {item.bookingId || customerId}
           </span>
-          {isVerified && (
+          {isVerified && onReset && (
             <button
               onClick={handleReset}
               title="Reset verification for demo"
@@ -194,7 +194,7 @@ export function RiderKycCard({
           >
             <span className="flex items-center justify-center gap-2 text-black">
               <ShieldCheck className="w-4 h-4 text-black" />
-              <span>Complete DigiLocker KYC</span>
+              <span>Verify with DigiLocker</span>
             </span>
           </AnimatedButton>
         )}
@@ -219,10 +219,18 @@ export function RiderKycCard({
       </div>
 
       {/* Footer Info for Verified */}
-      {isVerified && rider.referenceId && (
-        <div className="mt-3 flex items-center justify-between text-[10px] text-[#8E8E93] font-mono">
-          <span>Ref: {rider.referenceId}</span>
-          <span>Verified {rider.verifiedAt}</span>
+      {isVerified && (rider.referenceId || rider.dlNo || rider.maskedAadhaar) && (
+        <div className="mt-3 space-y-1 text-[10px] text-[#8E8E93] font-mono">
+          {(rider.dlNo || rider.maskedAadhaar) && (
+            <div className="flex items-center justify-between text-[#E5E5EA]">
+              <span>{rider.dlNo ? `DL: ${rider.dlNo}` : 'DL: Verified'}</span>
+              {rider.maskedAadhaar && <span>UID: {rider.maskedAadhaar}</span>}
+            </div>
+          )}
+          <div className="flex items-center justify-between">
+            <span>Ref: {rider.referenceId || 'DigiLocker'}</span>
+            <span>Verified {rider.verifiedAt}</span>
+          </div>
         </div>
       )}
     </div>

@@ -8,6 +8,9 @@ export interface Rider {
   kycStatus: KYCStatus;
   verifiedAt?: string;
   referenceId?: string;
+  dlNo?: string | null;
+  dlValidity?: string | null;
+  maskedAadhaar?: string | null;
 }
 
 export interface Vehicle {
@@ -38,4 +41,3 @@ export interface FlattenedRiderKYC {
   bookingId?: string;
   customerSpecificId?: string;
 }
-
